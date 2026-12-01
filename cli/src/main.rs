@@ -1,6 +1,7 @@
 //! resfetch 命令行 —— macOS/Linux 直接可用，Windows 上同一份代码编译出 resfetch.exe。
 //! 子命令刻意做成"每一条链路都能单独验证"，方便以后安卓壳逐个对接。
 
+mod bili;
 mod http;
 mod server;
 
@@ -9,30 +10,21 @@ use std::path::{Path, PathBuf};
 
 /// B 站流的 `baseUrl` 与 `backupUrl` 互为镜像（同一份内容逐字节相同），
 /// 所以主地址失败时换备用继续，`.part` 里已下的部分照样能追加，不用从头再下。
+/// 循环本体在 `bili.rs`，与 `serve` 共用；这里只决定日志往哪个流写。
 fn download_bili_stream(
     urls: &[String],
     dest: &Path,
     cookie: Option<&Path>,
     referer: &str,
 ) -> Result<u64, String> {
-    let mut last = String::from("没有可用地址");
-    for (i, u) in urls.iter().enumerate() {
-        match http::download(u, dest, 0, cookie, Some(referer)) {
-            Ok(r) => {
-                if i > 0 {
-                    println!("已切到备用地址 #{}", i);
-                }
-                return Ok(r.bytes);
-            }
-            Err(e) => {
-                last = format!("地址 #{} 失败：{}", i, e);
-                if i + 1 < urls.len() {
-                    eprintln!("{}，换备用地址", last);
-                }
-            }
-        }
-    }
-    Err(last)
+    bili::fetch_stream(
+        urls,
+        dest,
+        cookie,
+        referer,
+        |m| println!("{}", m),
+        |m| eprintln!("{}", m),
+    )
 }
 
 fn main() {
