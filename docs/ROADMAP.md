@@ -33,6 +33,9 @@
 - [x] B 站备用 CDN：`backupUrl` 进内核（`Stream::urls()`），Web UI 与 CLI 均主地址失败自动换备用；
       镜像内容一政，`.part` 已下部分直接继续追加（实测整条任务 26,281,101 字节下完）
       真机实测每条流带 2 条备用（不同 CDN：upos mirror / mountaintoys），`resfetch bili --print` 可看到
+- [x] 取流循环收口：`cli/src/main.rs` 与 `cli/src/server.rs` 的两份同语义循环合进 `cli/src/bili.rs`；
+      补本地 403 桩的集成测试（一条走生产 curl 传输层），"主地址失败 → 切备用"不再只是代码路径
+      遗留：403 仍按零进展退避重试 3 轮才切，约 4 秒后才轮到备用，错误分类待做
 - [ ] 抖音闭环：壳层 WebView 加载页面后导出 DOM，把"复制直链"这一步省掉（依赖 v0.3 桌面壳）
 - [ ] 快手：`/graphql` 的 `visionVideoDetail` 请求，需要 `kuaishou.web.cp.api` 有效 cookie
 - [ ] 红果短剧：先探测 `protected_playback_unavailable`，再用已登录 cookie 重试
