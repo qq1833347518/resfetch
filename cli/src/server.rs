@@ -438,24 +438,15 @@ fn try_merge(video: &Path, audio: &Path, out: &Path) -> bool {
 /// 同一份流的 `baseUrl` 与 `backupUrl` 指向镜像，内容逐字节相同，所以换地址后
 /// `.part` 里的已下数据可以继续追加，不必从头再下。
 fn fetch_bili_stream(urls: &[String], dest: &Path, cookie: Option<&Path>, referer: &str) -> Result<u64, String> {
-    let mut last = String::from("没有可用地址");
-    for (i, u) in urls.iter().enumerate() {
-        match crate::http::download(u, dest, 0, cookie, Some(referer)) {
-            Ok(r) => {
-                if i > 0 {
-                    eprintln!("已切到备用地址 #{}", i);
-                }
-                return Ok(r.bytes);
-            }
-            Err(e) => {
-                last = format!("地址 #{} 失败：{}", i, e);
-                if i + 1 < urls.len() {
-                    eprintln!("{}，换备用地址", last);
-                }
-            }
-        }
-    }
-    Err(last)
+    // 循环本体与 CLI 共用 `crate::bili`；服务端没有 stdout 可用，两条日志都进 stderr。
+    crate::bili::fetch_stream(
+        urls,
+        dest,
+        cookie,
+        referer,
+        |m| eprintln!("{}", m),
+        |m| eprintln!("{}", m),
+    )
 }
 
 fn download_bilibili(task: &Task, dest: &Path, cookie: Option<&Path>) -> Result<u64, String> {
