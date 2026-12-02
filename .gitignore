@@ -3,3 +3,5 @@
 .DS_Store
 *.part
 *.segs/
+shell/macos/.build
+shell/macos/Resfetch.app
