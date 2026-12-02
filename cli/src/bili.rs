@@ -229,6 +229,7 @@ mod tests {
         ];
         let mut logs: Vec<String> = Vec::new();
         let mut retries: Vec<String> = Vec::new();
+        let started = std::time::Instant::now();
         let got = fetch_stream(
             &urls,
             &dest,
@@ -238,8 +239,16 @@ mod tests {
             |m| retries.push(m.to_string()),
         )
         .expect("主地址 403 后应当从备用地址拿到数据");
+        let elapsed = started.elapsed();
 
         assert_eq!(got, body.len() as u64, "拿到的字节数应当等于备用正文长度");
+        eprintln!("403 → 备用耗时 {:?}", elapsed);
+        // 403 是确定性拒绝：不该再走“退避三轮各歇 2 秒”，否则这里会稳定要 4 秒以上。
+        assert!(
+            elapsed < std::time::Duration::from_secs(3),
+            "403 后切备用应当立刻发生，实测 {:?}——退避没被跳过",
+            elapsed
+        );
         let on_disk = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
         assert_eq!(on_disk, body.len() as u64, "落盘文件应当完整");
         assert!(
@@ -254,3 +263,4 @@ mod tests {
         h.join().unwrap();
     }
 }
+
