@@ -16,6 +16,14 @@ const MAX_CHUNKS: u32 = 80;
 /// 连续这么多次一点字节都没拿到，就直接认输——死链接不能拖到 80 次退避。
 const MAX_DEAD_ROUNDS: u32 = 4;
 
+/// 确定性拒绝：同一个 URL 再来一次也还是这个结果，属于“地址错了”而不是“这一下不巧”。
+///
+/// 只收这几档：401/403（签名或防盗链拒绝）、404/410（地址已失效）、451（地域/合规拒绝）。
+/// 5xx、429、连接失败（code 0）都不算——那些等一等确实可能好。
+fn is_deterministic_reject(code: u16) -> bool {
+    matches!(code, 401 | 403 | 404 | 410 | 451)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct HeadInfo {
     pub status: u16,
@@ -218,6 +226,10 @@ fn append_file(src: &Path, dst: &Path) -> Result<(), String> {
 /// 但“一直没进展”不等于“CDN 很慢”，可能是地址根本连不上：连续 MAX_DEAD_ROUNDS 次零字节
 /// 就立刻报错返回，让任务进入重试/失败流程，不把一个死链拖成几分钟的静默等待。
 ///
+/// 另一类更该早退：`403` 这类确定性拒绝。它说明地址本身被拒（防盗链/过期/签名不对），
+/// 再退避等 2 秒只是白等——实测主地址 403 时要磨掉约 4 秒才轮到备用 CDN。现在见到
+/// 401/403/404/410/451 直接返回，把“换地址”的决策立刻交回 `bili::run`。
+///
 /// 卡死防护：`--connect-timeout` 管连接建不起来，`--speed-limit/--speed-time` 管“连上了但不给数据”，
 /// 两者都只是给单次尝试定个配额，不限制整体下载时长（大文件可以慢慢下）。
 pub fn download(
@@ -278,13 +290,20 @@ pub fn download(
             break; // 已经超出范围，说明拿全了
         }
         if code == 0 || code >= 400 {
-            last_error = format!(
-                "HTTP {}（第 {} 段）：{}",
-                code,
-                attempt,
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
+            let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
             let _ = std::fs::remove_file(&tmp);
+            if is_deterministic_reject(code) {
+                // 地址被拒是“这个地址不行”，不是“这一下不巧”。重试同一个 URL 结果不会变，
+                // 省下的这几秒正是用户能感知到的“点了没反应”的部分。
+                last_error = format!(
+                    "HTTP {}（第 {} 段）：地址被拒，重试无用，该换地址{}",
+                    code,
+                    attempt,
+                    if detail.is_empty() { String::new() } else { format!("（{}）", detail) }
+                );
+                break;
+            }
+            last_error = format!("HTTP {}（第 {} 段）：{}", code, attempt, detail);
             dead_rounds += 1;
             if dead_rounds >= MAX_DEAD_ROUNDS {
                 break;
@@ -367,8 +386,18 @@ pub fn human(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{human, part_path, total_from_headers};
+    use super::{human, is_deterministic_reject, part_path, total_from_headers};
     use std::path::Path;
+
+    #[test]
+    fn deterministic_reject_covers_rejections_but_not_transients() {
+        for code in [401, 403, 404, 410, 451] {
+            assert!(is_deterministic_reject(code), "{code} 应当算确定性拒绝");
+        }
+        for code in [0, 200, 206, 408, 429, 500, 502, 503, 504] {
+            assert!(!is_deterministic_reject(code), "{code} 不该被当成确定性拒绝");
+        }
+    }
 
     #[test]
     fn part_path_keeps_extension_and_appends_part() {
