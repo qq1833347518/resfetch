@@ -102,7 +102,7 @@ final class ServerSupervisor: ObservableObject {
                 }
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            self?.state = .failed("等了 8 秒后端还没监听（\(self?.lastLog ?? "")")
+            self?.state = .failed("等了 8 秒后端还没监听（\(self?.lastLog ?? "")）")
         }
     }
 

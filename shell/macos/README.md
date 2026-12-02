@@ -21,7 +21,7 @@
 cargo build --release
 
 cd shell/macos
-./build.sh          # 产出 Resfetch.app
+bash build.sh       # 产出 Resfetch.app（远端不含可执行位，用 bash 调）
 open Resfetch.app
 ```
 
